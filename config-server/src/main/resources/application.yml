@@ -1,0 +1,19 @@
+server:
+  port: 8888
+
+spring:
+  application:
+    name: config-server
+  profiles:
+    active: native
+  cloud:
+    config:
+      server:
+        native:
+          search-locations: classpath:/config/
+
+# Disable Eureka client for the config server itself in this setup to prevent cyclic dependency issues during startup
+eureka:
+  client:
+    register-with-eureka: false
+    fetch-registry: false

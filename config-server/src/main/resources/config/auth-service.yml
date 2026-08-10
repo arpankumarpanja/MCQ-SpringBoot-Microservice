@@ -1,0 +1,28 @@
+server:
+  port: 8081
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://eureka-server:8761/eureka/
+  instance:
+    prefer-ip-address: true
+
+spring:
+  datasource:
+    url: jdbc:mysql://mysql:3306/auth_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: rootpassword
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+
+jwt:
+  secret: "AlphaBitaGamaSuperSecretKeyForJwtTokens2026!@#AlphaBitaGamaSuperSecretKeyForJwtTokens2026!@#"
+  access-token-expiration: 7200000 # 30 minutes
+  refresh-token-expiration: 86400000 # 1 day

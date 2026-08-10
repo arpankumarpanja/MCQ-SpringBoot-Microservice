@@ -1,0 +1,153 @@
+package com.alphabitagama.executionservice.service;
+
+import com.alphabitagama.executionservice.client.AnswerKeyResponse;
+import com.alphabitagama.executionservice.client.ExamMetadataDto;
+import com.alphabitagama.executionservice.client.ExamPaperResponse;
+import com.alphabitagama.executionservice.client.ExamServiceClient;
+import com.alphabitagama.executionservice.dto.ExecutionDtos.*;
+import com.alphabitagama.executionservice.entity.Result;
+import com.alphabitagama.executionservice.entity.StudentAnswer;
+import com.alphabitagama.executionservice.repository.ResultRepository;
+import com.alphabitagama.executionservice.repository.StudentAnswerRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
+import com.alphabitagama.common.exception.BaseException;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+@Service
+@RequiredArgsConstructor
+public class ExecutionService {
+    public ExamPaperResponse getExamPaper(Long userId, Long examId) {
+        // Verify active attempt
+        Optional<Result> result = resultRepository.findTopByStudentIdAndExamIdOrderByIdDesc(userId, examId);
+        if (result.isEmpty() || !"IN_PROGRESS".equals(result.get().getStatus())) {
+            throw new BaseException("No active attempt found for this exam.", HttpStatus.FORBIDDEN);
+        }
+        return examServiceClient.getExamPaper(examId);
+    }
+
+    private final ResultRepository resultRepository;
+    private final StudentAnswerRepository studentAnswerRepository;
+    private final ExamServiceClient examServiceClient;
+    private final KafkaTemplate<String, Object> kafkaTemplate;
+
+    @Transactional
+    public StartResponse startAttempt(Long studentId, Long examId, String educationLevel) {
+        ExamMetadataDto metadata = examServiceClient.getExamMetadata(examId);
+
+        if (!"publish".equals(metadata.getExamStatus())) {
+            throw new BaseException("Exam is not published.", HttpStatus.BAD_REQUEST);
+        }
+
+        if (metadata.getEducationLevel() != null && !metadata.getEducationLevel().equals(educationLevel)) {
+            throw new BaseException("Cohort mismatch.", HttpStatus.FORBIDDEN);
+        }
+
+        long count = resultRepository.countByStudentIdAndExamId(studentId, examId);
+        
+        if (count >= metadata.getMaxAttempt()) {
+            Result existing = resultRepository.findTopByStudentIdAndExamIdOrderByIdDesc(studentId, examId)
+                    .orElseThrow(() -> new BaseException("Result not found", HttpStatus.NOT_FOUND));
+            return new StartResponse("exists", existing.getId(), examId);
+        }
+
+        Result result = new Result(studentId, examId, "IN_PROGRESS", LocalDateTime.now());
+        resultRepository.save(result);
+        
+        return new StartResponse("success", result.getId(), examId);
+    }
+
+    public SyncResponse syncAttempt(Long studentId, SyncRequest request) {
+        Result result = resultRepository.findByIdAndStudentId(request.getResultId(), studentId)
+                .orElseThrow(() -> new BaseException("Result not found", HttpStatus.NOT_FOUND));
+                
+        ExamMetadataDto metadata = examServiceClient.getExamMetadata(request.getExamId());
+
+        long elapsedSeconds = Duration.between(result.getStartTime(), LocalDateTime.now()).getSeconds();
+        long remainingSeconds = (metadata.getDuration() * 60) - elapsedSeconds;
+
+        if (remainingSeconds < -120) {
+            return new SyncResponse("time_over", 0L, 0);
+        }
+
+        int savedCount = 0;
+        if (request.getAnswers() != null && !request.getAnswers().isEmpty()) {
+            SyncMessage msg = new SyncMessage(result.getId(), studentId, request.getExamId(), request.getAnswers());
+            kafkaTemplate.send("answer-sync-topic", msg);
+            savedCount = request.getAnswers().size();
+        }
+
+        return new SyncResponse("active", remainingSeconds, savedCount);
+    }
+
+    @Transactional
+    public void submitAttempt(Long studentId, SubmitRequest request) {
+        Result result = resultRepository.findByIdAndStudentId(request.getResultId(), studentId)
+                .orElseThrow(() -> new BaseException("Result not found", HttpStatus.NOT_FOUND));
+                
+        result.setStatus("PENDING_GRADING");
+        result.setSubmittedAt(LocalDateTime.now());
+        resultRepository.save(result);
+
+        SubmitMessage msg = new SubmitMessage(result.getId(), request.getAnswers(), studentId, request.getExamId());
+        kafkaTemplate.send("exam-submission-topic", msg);
+    }
+
+    @KafkaListener(topics = "answer-sync-topic", groupId = "alphabitagama-group")
+    @Transactional
+    public void processAnswerSync(SyncMessage message) {
+        System.out.println("Kafka Listener: Received answer sync for Result ID: " + message.getResultId());
+        for (Map.Entry<Long, Integer> entry : message.getAnswers().entrySet()) {
+            studentAnswerRepository.upsertAnswer(
+                    message.getStudentId(), message.getResultId(), entry.getKey(), entry.getValue());
+        }
+    }
+
+    @KafkaListener(topics = "exam-submission-topic", groupId = "alphabitagama-group")
+    @Transactional
+    public void processExamSubmission(SubmitMessage message) {
+        System.out.println("Kafka Listener: Received exam submission for Result ID: " + message.getResultId());
+        if (message.getAnswers() != null && !message.getAnswers().isEmpty()) {
+            for (Map.Entry<Long, Integer> entry : message.getAnswers().entrySet()) {
+                studentAnswerRepository.upsertAnswer(
+                        message.getStudentId(), message.getResultId(), entry.getKey(), entry.getValue());
+            }
+        }
+        Result result = resultRepository.findById(message.getResultId())
+                .orElseThrow(() -> new BaseException("Result not found", HttpStatus.NOT_FOUND));
+
+        if (!"PENDING_GRADING".equals(result.getStatus())) {
+            return; // Already graded or in invalid state
+        }
+
+        AnswerKeyResponse answerKey = examServiceClient.getAnswerKey(message.getExamId());
+        List<StudentAnswer> answers = studentAnswerRepository.findByResultId(message.getResultId());
+
+        int totalScore = 0;
+
+        for (StudentAnswer answer : answers) {
+            AnswerKeyResponse.QuestionAnswerDto key = answerKey.getAnswers().get(answer.getQuestionId());
+            if (key != null && answer.getSelectedOption() != null && answer.getSelectedOption() != 0) {
+                if (answer.getSelectedOption().equals(key.getCorrectOption())) {
+                    totalScore += key.getMarks();
+                } else {
+                    totalScore -= key.getNegativeMarks();
+                }
+            }
+        }
+
+        result.setTotalScore(totalScore);
+        result.setStatus("GRADED");
+        resultRepository.save(result);
+    }
+
+}

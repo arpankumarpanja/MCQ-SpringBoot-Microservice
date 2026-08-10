@@ -1,0 +1,46 @@
+server:
+  port: 8080
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://eureka-server:8761/eureka/
+  instance:
+    prefer-ip-address: true
+
+spring:
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: "*"
+            allowedMethods: "*"
+            allowedHeaders: "*"
+      routes:
+        - id: auth-service-public
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/auth/register, /api/auth/login, /api/auth/refresh
+        - id: auth-service-protected
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/auth/**
+          filters:
+            - JwtAuthentication
+        - id: exam-service
+          uri: lb://exam-service
+          predicates:
+            - Path=/api/exams/**, /api/questions/**, /api/options/**
+          filters:
+            - JwtAuthentication
+        - id: execution-service
+          uri: lb://execution-service
+          predicates:
+            - Path=/api/execution/**, /api/results/**, /api/result/**
+          filters:
+            - JwtAuthentication
+
+jwt:
+  # Secure base64 or long string secret for signing JWT (must match auth-service)
+  secret: "AlphaBitaGamaSuperSecretKeyForJwtTokens2026!@#AlphaBitaGamaSuperSecretKeyForJwtTokens2026!@#"
