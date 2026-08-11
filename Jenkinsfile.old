@@ -1,0 +1,89 @@
+pipeline {
+    agent any
+
+    environment {
+        // Docker Hub Variables
+        DOCKER_USERNAME = "your_dockerhub_username" // Replace with your actual Docker Hub username
+        DOCKER_CREDENTIAL_ID = "dockerhub-credentials"
+        
+        // AWS EC2 Variables
+        EC2_USER = "ubuntu"
+        EC2_IP = "13.50.100.62" // Replace with your EC2 Public IP
+        SSH_CREDENTIAL_ID = "aws-ec2-key"
+        APP_DIR = "/home/ubuntu/mcq-microservices"
+        EMAIL = "panjakras@gmail.com"
+        
+        // Space-separated list of your microservices
+        SERVICES = "config-server eureka-server api-gateway auth-service exam-service execution-service"
+    }
+
+    stages {
+        stage('Build and Push Docker Images') {
+            steps {
+                script {
+                    // Login to Docker Hub using Jenkins credentials
+                    withCredentials([usernamePassword(credentialsId: env.DOCKER_CREDENTIAL_ID, usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                        sh "echo \$DOCKER_PASS | docker login -u \$DOCKER_USER --password-stdin"
+                        
+                        // Loop through each service, build its image, and push it
+                        def serviceList = env.SERVICES.split(' ')
+                        for (int i = 0; i < serviceList.length; i++) {
+                            def service = serviceList[i]
+                            echo "Building and pushing image for ${service}..."
+                            
+                            def imageTag = "${env.DOCKER_USERNAME}/${service}:latest"
+                            
+                            // Build the image using the specific Dockerfile for the service
+                            // We run this from the root (.) so Maven can resolve the parent pom.xml
+                            sh "docker build -t ${imageTag} -f ${service}/Dockerfile ."
+                            
+                            // Push the image to Docker Hub
+                            sh "docker push ${imageTag}"
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Deploy to AWS EC2') {
+            steps {
+                sshagent(credentials: [SSH_CREDENTIAL_ID]) {
+                    // 1. Transfer the production docker-compose file to the EC2 instance
+                    sh "scp -o StrictHostKeyChecking=no docker-compose.prod.yml ${EC2_USER}@${EC2_IP}:/tmp/docker-compose.yml"
+                    
+                    // 2. SSH into EC2, prepare directory, pull new images, and restart
+                    sh """
+                    ssh -o StrictHostKeyChecking=no ${EC2_USER}@${EC2_IP} '
+                        mkdir -p ${APP_DIR}
+                        mv /tmp/docker-compose.yml ${APP_DIR}/docker-compose.yml
+                        cd ${APP_DIR}
+                        
+                        # Pass the Docker Hub username so compose knows where to pull from
+                        export DOCKER_USERNAME=${DOCKER_USERNAME}
+                        
+                        # Stop existing containers
+                        docker compose down
+                        
+                        # Clear old unused images to save disk space on EC2
+                        docker system prune -af --volumes
+                        
+                        # Pull the freshly built images and start the containers
+                        docker compose pull
+                        docker compose up -d
+                    '
+                    """
+                } 
+            }
+        }
+
+        stage('Send Email Notification') {
+            steps {
+               emailext(
+                subject: "MCQ Microservices Deployed Successfully!",
+                body: "Your microservices are live!\nAPI Gateway: http://${EC2_IP}:8080\nEureka Dashboard: http://${EC2_IP}:8761",
+                to: "${EMAIL}"
+               )
+            }
+        }
+    }
+}
