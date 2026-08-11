@@ -10,7 +10,7 @@ pipeline {
         // AWS EC2 Details
         // Create SSH credentials in Jenkins for your EC2 PEM key
         EC2_USER = 'ubuntu'
-        EC2_IP = '13.50.100.62' // Replace with your EC2 Public IP
+        EC2_IP = '13.48.123.143' // Replace with your EC2 Public IP
         SSH_CREDENTIAL_ID = 'aws-ec2-key' // Jenkins credential ID for your EC2 PEM key
         APP_DIR = '/home/ubuntu/mcq-microservices'
         
@@ -27,11 +27,11 @@ pipeline {
         stage('Checkout Code') {
             steps {
                 // Jenkins pulls the code from GitHub to its local workspace
-                dir('mcq-build') {
-                    git branch: "${GIT_BRANCH}", 
-                        credentialsId: "${GITHUB_CREDENTIALS_ID}", 
-                        url: "${GIT_REPO_URL}"
-                }
+                // dir('mcq-build') {
+                git branch: "${GIT_BRANCH}", 
+                    credentialsId: "${GITHUB_CREDENTIALS_ID}", 
+                    url: "${GIT_REPO_URL}"
+                // }
             }
         }
 
