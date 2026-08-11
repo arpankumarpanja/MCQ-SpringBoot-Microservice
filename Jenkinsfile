@@ -46,6 +46,10 @@ pipeline {
                     sh "docker build -t ${DOCKER_USERNAME}/auth-service:latest -f auth-service/Dockerfile ."
                     sh "docker build -t ${DOCKER_USERNAME}/exam-service:latest -f exam-service/Dockerfile ."
                     sh "docker build -t ${DOCKER_USERNAME}/execution-service:latest -f execution-service/Dockerfile ."
+                    // PHP / Adminer
+                    sh "test -f php/Dockerfile"
+                    sh "test -f php/adminer.php"
+                    sh "test -f php/index.php"
                     sh "docker build -t ${DOCKER_USERNAME}/php_adminer:latest -f php/Dockerfile ."
                 }
             }
