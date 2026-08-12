@@ -1,0 +1,146 @@
+CI-CD setup: GitHub → Jenkins → build Docker images → Docker Hub → EC2 → Docker Compose → containers
+============
+GitHub push:
+============
+create a repo in GitHub.
+run "git init" in project,
+add a .gitignore file
+run "git add ."
+run "git commit -m "commit message"
+run "git add origin 'git repository url'"
+git push -u origin main(branch name).
+
+Jenkin setup:
+============
+add GitHub credential to Jenkins for pull code from GitHub: 
+===========================================================
+Step 1: Generate a Personal Access Token (PAT) on GitHub
+--------------------------------------------------------
+Log in to your GitHub Account.
+Go to Settings (click your profile icon in the top right corner).
+Scroll down the left sidebar and click Developer settings.
+Expand Personal access tokens and select Tokens (classic).
+Click Generate new token -> Generate new token (classic).
+Give your token a descriptive Note (e.g., jenkins-pipeline-pull).
+Select the repo scope checkbox (this grants permission to access private repositories).
+Scroll to the bottom and click Generate token.
+Copy the generated token immediately. You will not be able to see it again.
+token: ghp_6oehx1C35s06ycGEjdQs27QOldxcXu3uxlkj
+
+Step 2: Add the Token to Jenkins
+---------------------------------
+Open your Jenkins Dashboard.
+Click on Manage Jenkins in the left-hand navigation pane.
+Scroll down to the Security section and click on Credentials.
+Under the Stores scoped to Jenkins table, click on the (global) domain link inside the System row.
+Click Add Credentials in the top-left menu.
+Fill out the credential details as follows:
+Kind: Select Username with password.
+Scope: Keep it as Global.
+Username: Enter your GitHub username or account email address.
+Password: Paste the GitHub Personal Access Token (PAT) you copied in Step 1.
+ID: Enter a simple identifier (e.g., github-pull-creds). 
+This ID is what you will reference in your pipeline code.
+Description: Enter a note so you remember its purpose (e.g., GitHub PAT for Pipeline).
+Click Create or Save
+
+Add the AWS/EC2 server Private Key to Jenkins
+=============================================
+Go to your Jenkins Dashboard.
+Click Manage Jenkins -> Credentials.
+Under Stores scoped to Jenkins, click the (global) domain link inside the System row.
+Click Add Credentials in the top-left menu.
+Configure the credential fields exactly like this:
+Kind: Select SSH Username with private key.
+Scope: Keep it as Global.
+ID: Type aws-ec2-key (This must match your pipeline's SSH_CREDENTIAL_ID exactly).
+Description: Type AWS EC2 SSH Key for Ubuntu.
+Username: Type ubuntu (This is the default user for Ubuntu EC2 instances).
+Private Key: Check the box for Enter directly, click Add, and paste the full contents of your private key file (including the -----BEGIN RSA PRIVATE KEY----- and -----END RSA PRIVATE KEY----- lines).Passphrase: Leave this completely blank.
+Click Create or Save
+
+
+ADD Credentials of Dockerhub to push the images:
+================================================
+Step 1: Generate an Access Token on Docker Hub
+----------------------------------------------
+Log in to Docker Hub.
+Click your profile avatar in the top-right corner and select Account Settings.
+In the left navigation sidebar, click on Security.
+Click the Personal access tokens tab, then click New Access Token.
+Give your token a descriptive description (e.g., jenkins-pipeline-push).
+Set the Access permissions to Read, Write, Delete (required to push new images).
+Click Generate.Copy the generated personal access token immediately. 
+It will not be shown again.
+To use the access token from your Docker CLI client or use it through Jenkins:
+------------------------------------------------------------------------------
+docker login -u arpankumarpanja
+dckr_pat_t7uN4JhIkjILRoKIcysDnuO0zVs
+
+Step 2: Add the Token to Jenkins Credentials
+--------------------------------------------
+Go to your Jenkins Dashboard.
+Click Manage Jenkins in the left sidebar, then click Credentials.
+Under the Stores scoped to Jenkins section, 
+click the (global) domain link inside the System row.
+Click Add Credentials at the top left.
+Configure the credential fields exactly like this:
+Kind: Select Username with password.
+Scope: Keep it as Global.
+Username: Enter your exact Docker Hub Username (this should match whatever you put in your pipeline's DOCKER_USERNAME variable).
+Password: Paste the Docker Hub Access Token you copied in Step 1.
+ID: Enter dockerhub-credentials (This must match your pipeline's DOCKERHUB_CREDENTIALS_ID exact value).
+Description: Enter a helpful note (e.g., Docker Hub PAT for Microservices pushing).
+Click Create or Save.
+
+
+ADD GITHUB WEBHOOK for Jenkins:
+===============================
+open the GitHub repository -> click on settings -> click on webhook -> add the jenkins_url/github-webhook/ like "https://contents-monotone-diagram.ngrok-free.dev/github-webhook/"
+
+
+Create EC2 instance add/use new secrect key file.
+expose the port as of now 8080 for api-gateway, 8079 for php adminer, 9443 for portainer, 8761 for eureka server.
+
+
+Install Docker on EC2:
+SSH into your Ubuntu EC2 manually one time and run:
+
+cd "C:\Users\soumi\Downloads\computer software\AWS Credential"
+run to check aws CLI is configured with your aws account or not: aws configure list
+Login though AWS CI: for aws linux: ssh -i "cicd.pem" ec2-user@16.171.8.1 
+		for ubuntu: ssh -i "cicd.pem" ubuntu@13.48.123.143
+Bash
+sudo apt update
+sudo apt install docker.io docker-compose-v2 -y
+sudo usermod -aG docker ubuntu
+(You must log out and log back into the EC2 instance for the Docker permissions to take effect).
+
+CRITICAL: Add Swap Space to prevent memory crashes on t3.micro:
+Since you only have 1GB of RAM, running Java and MySQL will likely crash the instance. Adding swap creates "virtual RAM" on your hard drive. Run this on your EC2:
+
+Bash
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+
+setup portainer to manage docker with web based UI:
+docker volume create portainer_data
+run portainer: docker run -d -p 8000:8000 -p 9443:9443 --name portainer --restart always -v /var/run/docker.sock:/var/run/docker.sock -v portainer_data:/data portainer/portainer-ce:latest
+setup_token=66157cdc53053bdffe41f3613ef066003650c893e5a218bd975e3092164e847c
+admin/akp1234567890
+
+path of Jenkins workspace => C:\Users\soumi\.jenkins\workspace\MCQ Spring Boot Microservice Kafaka Docker EC2 Jenkins\.git
+
+
+
+
+
+
+
+
+
+
+

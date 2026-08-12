@@ -1,0 +1,98 @@
+******************** Note *******************
+WSL root password: akp, portainer credential: admin/akp
+
+1. run powershell as admin, the run: wsl --install
+2. create directory where to install the Linux: New-Item -ItemType Directory -Path "D:\WSL\Ubuntu" -Force
+3. install Linux ubntu in a specific path: wsl --install Ubuntu-24.04 --location D:\WSL\Ubuntu
+4. install docker and enable the service and set your user account to access it without sudo:
+sudo apt install -y docker.io
+sudo usermod -aG docker $USER
+newgrp docker
+sudo service docker start
+verify: docker run hello-world, or docker --version, or systemctl status docker
+
+# Install the official docker compose plugin
+sudo apt install docker-compose-v2
+docker compose version
+
+5. set docker to be accessible from windows command line interface:
+New-Item -ItemType Directory -Path "D:\WSL\Scripts" -Force
+Set-Content -Path "D:\WSL\Scripts\docker.cmd" -Value '@wsl docker %*'
+Set-Content -Path "D:\WSL\Scripts\docker-compose.cmd" -Value '@wsl docker compose %*'
+add the following to environment variable: D:\WSL\Scripts
+
+set docker accessible through gitbash:
+# Create a wrapper for docker
+echo -e '#!/bin/sh\nwsl docker "$@"' > /d/WSL/Scripts/docker
+# Create a wrapper for docker compose
+echo -e '#!/bin/sh\nwsl docker compose "$@"' > /d/WSL/Scripts/docker-compose
+chmod +x /d/WSL/Scripts/docker /d/WSL/Scripts/docker-compose
+docker --version
+docker-compose version
+
+
+
+6. setup portainer to manage docker with web based UI:
+docker volume create portainer_data
+run portainer: docker run -d -p 8000:8000 -p 9443:9443 --name portainer --restart always -v /var/run/docker.sock:/var/run/docker.sock -v portainer_data:/data portainer/portainer-ce:latest
+
+7. setup MySQL for springboot application into docker:
+docker run -d --name mysql-springboot -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=ecom --restart always mysql:latest
+
+8. use MySQL through windows or ubntu command line interface:
+docker exec -it mysql-springboot mysql -u root -p
+** if docker is not setup for windows use the following command: 
+wsl docker exec -it mysql-springboot mysql -u root -p
+
+
+9. set up adminer for web based MySQL db manager:
+docker run -d --name adminer-dashboard -p 8080:8080 --link mysql-springboot:db --restart always adminer:latest
+docker stop adminer-dashboard
+docker rm adminer-dashboard
+docker run -d --name adminer-dashboard -p 8079:8080 --link mysql-springboot:db --restart always adminer:latest
+
+
+10. open an interactive shell inside a container, use this standard command:bash:
+docker exec -it <container_id_or_name> /bin/bash
+example: docker exec -it mysql-springboot /bin/bash
+
+11. run Jenkins into another port
+java -jar "C:\Users\soumi\Downloads\computer software\jenkins\jenkins.war" --httpPort=9090
+java -jar jenkins.war --httpPort=9090
+
+12. run ngrok to get your localhost with public domain specially for GitHub webhook for Jenkins
+ngrok http 8080
+
+
+Phase of CICD through localhost->github->jenkins->EC2->docker
+Phase 3: AWS EC2 Preparation
+Before you trigger this pipeline, your EC2 instance needs to be ready to receive it.
+
+Open the Ports (Security Group):
+Go to your AWS Console -> EC2 -> Security Groups. Add Inbound Rules for:
+
+Port 22 (SSH - for Jenkins to connect)
+
+Port 8080 (TCP - Custom for Spring Boot)
+
+Port 8081 (TCP - Custom for Adminer)
+
+Install Docker on EC2:
+SSH into your Ubuntu EC2 manually one time and run:
+
+Bash
+sudo apt update
+sudo apt install docker.io docker-compose-v2 -y
+sudo usermod -aG docker ubuntu
+(You must log out and log back into the EC2 instance for the Docker permissions to take effect).
+
+CRITICAL: Add Swap Space to prevent memory crashes on t3.micro:
+Since you only have 1GB of RAM, running Java and MySQL will likely crash the instance. Adding swap creates "virtual RAM" on your hard drive. Run this on your EC2:
+
+Bash
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+

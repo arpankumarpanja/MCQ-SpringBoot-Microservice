@@ -114,6 +114,11 @@ public class ExecutionService {
             throw new BaseException("Exam has already been submitted.", HttpStatus.BAD_REQUEST);
         }
 
+        /* Check if the time has exceeded the duration + 120 seconds */
+        ExamMetadataDto metadata = examServiceClient.getExamMetadata(request.getExamId());
+        long elapsedSeconds = Duration.between(result.getStartTime(), LocalDateTime.now()).getSeconds();
+        long remainingSeconds = (metadata.getDuration() * 60) - elapsedSeconds;
+
         /* Mark the result as waiting for grading. */
         result.setStatus("PENDING_GRADING");
         result.setSubmittedAt(LocalDateTime.now());
@@ -123,8 +128,12 @@ public class ExecutionService {
          * continuing. */
         resultRepository.saveAndFlush(result);
 
+        /* If time has exceeded the limit, discard the final submitted answers payload. 
+         * This ensures only the previously auto-saved answers are graded. */
+        Map<Long, Integer> finalAnswersToSubmit = (remainingSeconds < -120) ? null : request.getAnswers();
+
         /* Send the final submission to Kafka. */
-        SubmitMessage msg = new SubmitMessage(result.getId(), request.getAnswers(), studentId, request.getExamId());
+        SubmitMessage msg = new SubmitMessage(result.getId(), finalAnswersToSubmit, studentId, request.getExamId());
 
         kafkaTemplate.send("exam-submission-topic", msg)
                 .whenComplete((sendResult, exception) -> {
